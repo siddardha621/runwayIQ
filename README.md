@@ -163,9 +163,3 @@ Verifies:
    - Observe **`INSUFFICIENT_CONFIDENCE`** abstention triggered by the 9-day history rule.
 
 ---
-
-## 10. Core Distinctions from Conventional Dashboards
-- **Not a passive report**: Evaluates proposed commitments before money leaves the bank.
-- **Asymmetric risk weighting**: Formulated to minimize catastrophic default over generic statistical loss.
-- **Transparent evidence**: Every reason maps directly to verifiable mathematical equations.
-- **Safety abstention**: Knows when *not* to give advice.
