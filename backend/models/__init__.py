@@ -9,6 +9,7 @@ from backend.models.forecast import Forecast
 from backend.models.scenario import Scenario
 from backend.models.decision import Decision
 from backend.models.auth import UserAuth, hash_password
+from backend.models.password_reset import PasswordReset
 
 __all__ = [
     "Base",
@@ -24,6 +25,7 @@ __all__ = [
     "Scenario",
     "Decision",
     "UserAuth",
+    "PasswordReset",
     "hash_password",
 ]
 

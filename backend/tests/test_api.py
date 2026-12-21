@@ -280,19 +280,178 @@ def test_login_existing_merchant_and_wrong_password():
     assert wrong_resp.status_code == 401
 
 
-def test_reset_password_endpoint():
+def test_reset_password_endpoint(monkeypatch):
     import uuid
+    from backend.services import password_reset_service
+    from backend.models.database import Base, engine
+
+    Base.metadata.create_all(bind=engine)
     test_email = f"reset_{uuid.uuid4().hex[:6]}@gmail.com"
     client.post("/api/v1/merchants/login-or-register", json={"email": test_email, "password": "OldPassword123"})
 
-    reset_payload = {"email": test_email, "new_password": "NewPassword456"}
+    monkeypatch.setattr(password_reset_service.settings, "PASSWORD_RESET_SECRET", "test-reset-secret-" * 3)
+    monkeypatch.setattr(password_reset_service.settings, "SMTP_HOST", "smtp.test.local")
+    monkeypatch.setattr(password_reset_service.settings, "SMTP_PORT", 587)
+    monkeypatch.setattr(password_reset_service.settings, "SMTP_USERNAME", "test-user")
+    monkeypatch.setattr(password_reset_service.settings, "SMTP_PASSWORD", "test-password")
+    monkeypatch.setattr(password_reset_service.settings, "SMTP_FROM_EMAIL", "no-reply@test.local")
+
+    sent_codes = []
+    monkeypatch.setattr(
+        password_reset_service,
+        "send_password_reset_email",
+        lambda email, code: sent_codes.append((email, code)),
+    )
+    unknown_resp = client.post(
+        "/api/v1/merchants/reset-password/request",
+        json={"email": f"missing_{uuid.uuid4().hex[:6]}@gmail.com"},
+    )
+    request_resp = client.post(
+        "/api/v1/merchants/reset-password/request",
+        json={"email": test_email},
+    )
+    assert unknown_resp.status_code == request_resp.status_code == 202
+    assert unknown_resp.json() == request_resp.json()
+    assert len(sent_codes) == 1
+    code = sent_codes[0][1]
+
+    reset_payload = {
+        "email": test_email,
+        "code": "00000000" if code != "00000000" else "00000001",
+        "new_password": "NewPassword456",
+    }
+    invalid_resp = client.post("/api/v1/merchants/reset-password", json=reset_payload)
+    assert invalid_resp.status_code == 400
+
+    reset_payload["code"] = code
     reset_resp = client.post("/api/v1/merchants/reset-password", json=reset_payload)
     assert reset_resp.status_code == 200
+    assert code not in str(reset_resp.json())
 
     # Verify new password works
     login_payload = {"email": test_email, "password": "NewPassword456"}
     login_resp = client.post("/api/v1/merchants/login-or-register", json=login_payload)
     assert login_resp.status_code == 200
+    assert client.post("/api/v1/merchants/reset-password", json=reset_payload).status_code == 400
+
+
+def test_password_reset_locks_after_five_invalid_codes(monkeypatch):
+    import uuid
+    from backend.services import password_reset_service
+    from backend.models.database import Base, engine
+
+    Base.metadata.create_all(bind=engine)
+    for key, value in {
+        "PASSWORD_RESET_SECRET": "test-reset-secret-" * 3,
+        "SMTP_HOST": "smtp.test.local",
+        "SMTP_PORT": 587,
+        "SMTP_USERNAME": "test-user",
+        "SMTP_PASSWORD": "test-password",
+        "SMTP_FROM_EMAIL": "no-reply@test.local",
+    }.items():
+        monkeypatch.setattr(password_reset_service.settings, key, value)
+
+    email = f"locked_{uuid.uuid4().hex[:6]}@gmail.com"
+    password = "OriginalPassword123"
+    client.post(
+        "/api/v1/merchants/login-or-register",
+        json={"email": email, "password": password},
+    )
+    sent_codes = []
+    monkeypatch.setattr(
+        password_reset_service,
+        "send_password_reset_email",
+        lambda recipient, code: sent_codes.append(code),
+    )
+    client.post("/api/v1/merchants/reset-password/request", json={"email": email})
+    code = sent_codes[0]
+    invalid_code = "00000000" if code != "00000000" else "00000001"
+
+    for _ in range(5):
+        response = client.post(
+            "/api/v1/merchants/reset-password",
+            json={
+                "email": email,
+                "code": invalid_code,
+                "new_password": "ReplacementPassword123",
+            },
+        )
+        assert response.status_code == 400
+
+    locked_response = client.post(
+        "/api/v1/merchants/reset-password",
+        json={
+            "email": email,
+            "code": code,
+            "new_password": "ReplacementPassword123",
+        },
+    )
+    assert locked_response.status_code == 400
+    login_response = client.post(
+        "/api/v1/merchants/login-or-register",
+        json={"email": email, "password": password},
+    )
+    assert login_response.status_code == 200
+
+
+def test_password_reset_fails_closed_without_smtp_configuration(monkeypatch):
+    from backend.services import password_reset_service
+
+    monkeypatch.setattr(password_reset_service.settings, "PASSWORD_RESET_SECRET", "")
+    response = client.post(
+        "/api/v1/merchants/reset-password/request",
+        json={"email": "someone@example.com"},
+    )
+    assert response.status_code == 503
+
+
+def test_legacy_password_hash_is_upgraded_after_login():
+    import hashlib
+    import uuid
+    from backend.models.auth import UserAuth
+    from backend.models.database import SessionLocal
+
+    email = f"legacy_{uuid.uuid4().hex[:6]}@gmail.com"
+    password = "LegacyPassword123"
+    register_resp = client.post(
+        "/api/v1/merchants/login-or-register",
+        json={"email": email, "password": password},
+    )
+    assert register_resp.status_code == 200
+
+    db = SessionLocal()
+    try:
+        auth_entry = db.query(UserAuth).filter(UserAuth.email == email).first()
+        auth_entry.password_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
+        db.commit()
+    finally:
+        db.close()
+
+    login_resp = client.post(
+        "/api/v1/merchants/login-or-register",
+        json={"email": email, "password": password},
+    )
+    assert login_resp.status_code == 200
+
+    db = SessionLocal()
+    try:
+        auth_entry = db.query(UserAuth).filter(UserAuth.email == email).first()
+        assert auth_entry.password_hash.startswith("pbkdf2_sha256$")
+    finally:
+        db.close()
+
+
+def test_new_account_requires_strong_password():
+    import uuid
+
+    response = client.post(
+        "/api/v1/merchants/login-or-register",
+        json={
+            "email": f"weak_{uuid.uuid4().hex[:6]}@gmail.com",
+            "password": "shortpass",
+        },
+    )
+    assert response.status_code == 422
 
 
 
@@ -365,7 +524,7 @@ def test_create_and_delete_obligation_endpoint():
 def test_new_merchant_has_starter_obligations():
     import uuid
     test_email = f"merchant_bills_{uuid.uuid4().hex[:6]}@gmail.com"
-    reg_resp = client.post("/api/v1/merchants/login-or-register", json={"email": test_email, "password": "Password123"})
+    reg_resp = client.post("/api/v1/merchants/login-or-register", json={"email": test_email, "password": "StrongPassword123"})
     assert reg_resp.status_code == 200
     m_id = reg_resp.json()["merchant_id"]
 

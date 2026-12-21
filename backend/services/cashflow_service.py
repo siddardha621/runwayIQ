@@ -33,7 +33,7 @@ class CashflowService:
         # Determine latest reference date and start date dynamically
         max_settle = db.query(func.max(Settlement.settlement_date)).filter(Settlement.merchant_id == merchant_id).scalar()
         max_exp = db.query(func.max(Expense.date)).filter(Expense.merchant_id == merchant_id).scalar()
-        latest_d = max(date.today(), date(2026, 9, 2))
+        latest_d = max_settle or max_exp or date(2026, 9, 2)
         if max_settle and max_settle > latest_d:
             latest_d = max_settle
         if max_exp and max_exp > latest_d:

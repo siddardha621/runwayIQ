@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "sqlite:///./cashflow.db"
 
+    # Password recovery
+    PASSWORD_RESET_SECRET: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+
     # Risk and Decision Parameters
     DEFAULT_LOOKAHEAD_DAYS: int = 30
     MIN_HISTORY_DAYS_FOR_DECISION: int = 14

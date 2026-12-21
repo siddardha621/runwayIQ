@@ -128,6 +128,9 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser.
 
+### Configure Account Recovery
+Password recovery requires an SMTP account that supports STARTTLS. Copy `.env.example` to `.env` in the repository root, set the SMTP host, port, username, password, and sender address, then set `PASSWORD_RESET_SECRET` to a random secret of at least 32 characters. For example, generate one with `python -c "import secrets; print(secrets.token_hex(32))"`. Start `uvicorn` from the repository root so these settings are loaded. Recovery codes expire after 15 minutes, are single-use, and are limited to five verification attempts. Recovery remains unavailable until SMTP and the secret are configured.
+
 ---
 
 ## 8. Automated Test Suite

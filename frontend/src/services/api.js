@@ -162,12 +162,26 @@ export async function loginOrRegister(email, password, businessName = null, init
   return res.json();
 }
 
-export async function resetPassword(email, newPassword) {
+export async function requestPasswordReset(email) {
+  const res = await fetch(`${BASE_URL}/merchants/reset-password/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Could not request a password reset');
+  }
+  return res.json();
+}
+
+export async function resetPassword(email, code, newPassword) {
   const res = await fetch(`${BASE_URL}/merchants/reset-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email,
+      code,
       new_password: newPassword,
     }),
   });

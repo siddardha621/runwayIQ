@@ -1,6 +1,6 @@
 from typing import List
 from datetime import date
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from backend.models.database import get_db
@@ -18,11 +18,19 @@ from backend.api.schemas import (
     UpdateObligationRequest,
     LoginOrRegisterRequest,
     LoginResponse,
+    PasswordResetRequest,
     ResetPasswordRequest,
     UpdateBalanceRequest,
     UpdateBalanceResponse,
 )
 from backend.core.constants import RiskLevel
+from backend.services.password_reset_service import (
+    InvalidPasswordResetError,
+    PasswordResetConfigurationError,
+    PasswordResetDeliveryError,
+    complete_password_reset,
+    request_password_reset,
+)
 
 router = APIRouter(prefix="/merchants", tags=["Merchants"])
 
@@ -340,6 +348,9 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
     if auth_entry:
         if not auth_entry.verify_password(request.password):
             raise HTTPException(status_code=401, detail="Incorrect password for this account. Click 'Forgot key?' to reset.")
+        if auth_entry.needs_password_rehash():
+            auth_entry.password_hash = hash_password(request.password)
+            db.commit()
         merchant = db.query(Merchant).filter(Merchant.merchant_id == auth_entry.merchant_id).first()
         if not merchant:
             raise HTTPException(status_code=404, detail="Merchant store profile not found.")
@@ -353,6 +364,11 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
             "message": f"Welcome back, {merchant.business_name}!",
         }
     else:
+        if len(request.password) < 12:
+            raise HTTPException(
+                status_code=422,
+                detail="New account passwords must be at least 12 characters long.",
+            )
         email_prefix = normalized_email.split("@")[0]
         clean_slug = re.sub(r"[^a-zA-Z0-9]", "_", email_prefix).strip("_")
         merchant_id = f"merch_{clean_slug}"
@@ -423,20 +439,26 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
         }
 
 
+@router.post("/reset-password/request", status_code=status.HTTP_202_ACCEPTED)
+def request_merchant_password_reset(
+    request: PasswordResetRequest, db: Session = Depends(get_db)
+):
+    try:
+        return {"message": request_password_reset(db, request.email)}
+    except PasswordResetConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PasswordResetDeliveryError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.post("/reset-password")
 def reset_merchant_password(request: ResetPasswordRequest, db: Session = Depends(get_db)):
-    """Resets password for any registered email."""
-    from backend.models.auth import UserAuth, hash_password
-    normalized_email = request.email.strip().lower()
-    if "@" not in normalized_email:
-        normalized_email = f"{normalized_email}@gmail.com"
-    auth_entry = db.query(UserAuth).filter(UserAuth.email == normalized_email).first()
-    if not auth_entry:
-        raise HTTPException(status_code=404, detail=f"No account found for '{normalized_email}'.")
-    if len(request.new_password) < 4:
-        raise HTTPException(status_code=422, detail="Password must be at least 4 characters long.")
-
-    auth_entry.password_hash = hash_password(request.new_password)
-    db.commit()
-    return {"success": True, "message": f"Password for '{normalized_email}' has been successfully updated."}
+    """Completes password recovery using a valid, one-time email code."""
+    try:
+        complete_password_reset(
+            db, request.email, request.code, request.new_password
+        )
+    except InvalidPasswordResetError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "message": "Password updated. You can now sign in."}
 

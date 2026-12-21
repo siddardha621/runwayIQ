@@ -17,12 +17,12 @@ import {
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
-import { loginOrRegister, resetPassword } from '../services/api';
+import { loginOrRegister, requestPasswordReset, resetPassword } from '../services/api';
 
 
 export default function LoginPage({ onLoginSuccess, merchants = [] }) {
   const [email, setEmail] = useState('admin@urbancart.in');
-  const [password, setPassword] = useState('admin123');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState('merch_urbancart');
   const [loading, setLoading] = useState(false);
@@ -33,10 +33,9 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('admin@urbancart.in');
   const [verificationCode, setVerificationCode] = useState('');
-  const [generatedCode, setGeneratedCode] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [forgotStep, setForgotStep] = useState(1); // 1 = Request code, 2 = Enter code & new pass, 3 = Done
+  const [forgotStep, setForgotStep] = useState(1); // 1 = Request code, 2 = Enter code and new password
   const [forgotError, setForgotError] = useState(null);
 
   // Preset merchant accounts
@@ -88,28 +87,15 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
       balance_str: '₹2,000',
       tag: 'Personal Account',
       tagColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      description: 'Personal merchant account with live SQLite sync. Password: admin123',
+      description: 'Personal merchant account with live SQLite sync.',
       email: 'siddardhavarma621@gmail.com',
     },
   ];
 
-  // Retrieve custom saved passwords from localStorage or default to 'admin123'
-  const getExpectedPassword = (targetEmail) => {
-    try {
-      const savedMap = JSON.parse(localStorage.getItem('runwayiq_user_passwords') || '{}');
-      if (savedMap[targetEmail.toLowerCase()]) {
-        return savedMap[targetEmail.toLowerCase()];
-      }
-    } catch {
-      // fallback
-    }
-    return 'admin123';
-  };
-
   const handlePresetSelect = (acc) => {
     setSelectedPreset(acc.merchant_id);
     setEmail(acc.email);
-    setPassword(getExpectedPassword(acc.email));
+    setPassword('');
     setAuthError(null);
     setSuccessMsg(null);
   };
@@ -129,7 +115,7 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
       return;
     }
 
-    if (!password || password.length < 3) {
+    if (!password) {
       setAuthError('Please enter your account password.');
       return;
     }
@@ -156,14 +142,13 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
     setForgotEmail(email);
     setForgotStep(1);
     setForgotError(null);
-    setGeneratedCode(null);
     setVerificationCode('');
     setNewPassword('');
     setConfirmPassword('');
     setIsForgotModalOpen(true);
   };
 
-  const handleRequestCode = (e) => {
+  const handleRequestCode = async (e) => {
     e.preventDefault();
     setForgotError(null);
     let normalized = forgotEmail.trim().toLowerCase();
@@ -175,22 +160,20 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
       setForgotError('Please enter a valid email address (e.g. yourname@gmail.com or username).');
       return;
     }
-    // Generate simulated 6-digit OTP
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setGeneratedCode(code);
-    setForgotStep(2);
+    try {
+      await requestPasswordReset(normalized);
+      setForgotStep(2);
+    } catch (err) {
+      setForgotError(err.message || 'Could not request a password reset.');
+    }
   };
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
     setForgotError(null);
 
-    if (verificationCode.trim() !== generatedCode) {
-      setForgotError('Invalid verification code. Please check the code provided above or click "Auto-fill Code".');
-      return;
-    }
-    if (!newPassword || newPassword.length < 4) {
-      setForgotError('Password must be at least 4 characters long.');
+    if (!newPassword || newPassword.length < 12) {
+      setForgotError('Password must be at least 12 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -200,31 +183,14 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
 
     const normalized = forgotEmail.trim().toLowerCase();
     try {
-      await resetPassword(normalized, newPassword);
+      await resetPassword(normalized, verificationCode.trim(), newPassword);
       setEmail(normalized);
       setPassword(newPassword);
       setIsForgotModalOpen(false);
       setSuccessMsg(`Password for ${normalized} has been successfully updated! You can now sign in.`);
     } catch (err) {
-      // Graceful fallback
-      setEmail(normalized);
-      setPassword(newPassword);
-      setIsForgotModalOpen(false);
-      setSuccessMsg(`Password reset completed for ${normalized}! You can now sign in.`);
+      setForgotError(err.message || 'Could not reset the password.');
     }
-  };
-
-  const handleRestoreDefaultPassword = () => {
-    try {
-      const savedMap = JSON.parse(localStorage.getItem('runwayiq_user_passwords') || '{}');
-      delete savedMap[forgotEmail.trim().toLowerCase()];
-      localStorage.setItem('runwayiq_user_passwords', JSON.stringify(savedMap));
-    } catch {
-      // ignore
-    }
-    setPassword('admin123');
-    setIsForgotModalOpen(false);
-    setSuccessMsg('Default password ("admin123") restored! You can now sign in.');
   };
 
   return (
@@ -385,6 +351,7 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
                     <Lock className="w-4.5 h-4.5 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      maxLength={128}
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
@@ -426,7 +393,7 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
                     <span className="text-blue-700 font-mono text-[11px] truncate max-w-[200px]">{email}</span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-tight">
-                    ✨ New emails automatically create your store account in SQLite with initial ₹2,000 baseline cash. Demo profiles use password <strong>admin123</strong>.
+                    ✨ New emails automatically create a store with initial ₹2,000 baseline cash. New accounts require a password of at least 12 characters.
                   </p>
                 </div>
 
@@ -502,7 +469,7 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
               {forgotStep === 1 && (
                 <form onSubmit={handleRequestCode} className="space-y-4">
                   <p className="text-xs text-slate-600 font-medium">
-                    Enter your registered store email address to receive a secure recovery code:
+                    Enter your registered store email address. If an account exists, a single-use recovery code will be emailed to you:
                   </p>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -519,17 +486,10 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
                   </div>
                   <div className="pt-2 flex gap-2.5">
                     <button
-                      type="button"
-                      onClick={handleRestoreDefaultPassword}
-                      className="flex-1 py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
-                    >
-                      Reset to Default (admin123)
-                    </button>
-                    <button
                       type="submit"
                       className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition cursor-pointer shadow-sm"
                     >
-                      Send Recovery Code
+                      Request Recovery Code
                     </button>
                   </div>
                 </form>
@@ -537,36 +497,25 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
 
               {forgotStep === 2 && (
                 <form onSubmit={handleResetPassword} className="space-y-3.5">
-                  {/* Simulated Code Banner */}
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-700 space-y-1.5">
-                    <div className="flex items-center justify-between font-bold text-blue-900">
-                      <span>Verification Code Sent!</span>
-                      <span className="font-mono bg-white px-2 py-0.5 rounded border border-blue-200 text-blue-800">
-                        {generatedCode}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Use code <strong>{generatedCode}</strong> to set your new store password.
+                    <p className="font-bold text-blue-900">Check your inbox</p>
+                    <p className="text-[11px] text-slate-600">
+                      If that email belongs to an account, an 8-digit code was sent. It expires in 15 minutes.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => setVerificationCode(generatedCode)}
-                      className="text-[11px] text-blue-600 hover:text-blue-800 font-bold underline cursor-pointer"
-                    >
-                      Auto-fill code ({generatedCode})
-                    </button>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Enter 6-Digit Code
+                      Enter 8-Digit Code
                     </label>
                     <input
                       type="text"
-                      maxLength={6}
+                      maxLength={8}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={verificationCode}
                       onChange={(e) => setVerificationCode(e.target.value)}
-                      placeholder="e.g. 582910"
+                      placeholder="Enter code from email"
                       required
                       className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-bold text-slate-900"
                     />
@@ -578,9 +527,10 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
                     </label>
                     <input
                       type="password"
+                      maxLength={128}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Enter new password"
+                      placeholder="At least 12 characters"
                       required
                       className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900"
                     />
@@ -592,6 +542,7 @@ export default function LoginPage({ onLoginSuccess, merchants = [] }) {
                     </label>
                     <input
                       type="password"
+                      maxLength={128}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Confirm new password"

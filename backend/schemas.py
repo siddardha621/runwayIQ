@@ -258,7 +258,7 @@ class ModelEvaluationResponse(BaseModel):
 # --- Authentication Schemas ---
 class LoginOrRegisterRequest(BaseModel):
     email: str
-    password: str
+    password: str = Field(..., max_length=128)
     business_name: Optional[str] = None
     business_type: Optional[str] = "Retail & E-commerce"
     initial_balance: Optional[float] = 2000.0
@@ -274,9 +274,14 @@ class LoginResponse(BaseModel):
     message: str
 
 
+class PasswordResetRequest(BaseModel):
+    email: str
+
+
 class ResetPasswordRequest(BaseModel):
     email: str
-    new_password: str
+    code: str = Field(..., pattern=r"^\d{8}$")
+    new_password: str = Field(..., min_length=12, max_length=128)
 
 
 # --- Direct Balance Update Schemas ---
