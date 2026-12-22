@@ -26,7 +26,7 @@ class DynamicBufferEngine:
         Minimum Operating Cash = Near-Term Mandatory Obligations + Burn Buffer + Volatility Buffer + Refund Reserve
         Dynamically adapts to the merchant's actual balance scale so micro-merchants (₹2k) aren't assigned ₹1.6L enterprise buffers.
         """
-        as_of = ref_date or date(2026, 9, 2)
+        as_of = ref_date or date.today()
         cutoff_date = as_of + timedelta(days=obligation_window_days)
 
         ref_scale = float(current_balance) if (current_balance is not None and float(current_balance) > 0) else float(configured_floor)

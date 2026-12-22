@@ -26,6 +26,7 @@ import {
   queryCopilot,
   fetchDataQuality,
   fetchStatementHistory,
+  setAuthToken,
 } from './services/api';
 
 export default function App() {
@@ -50,23 +51,20 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Initial Load: Fetch Merchants List
+  // Fetch authorized merchant list once logged in
   useEffect(() => {
+    if (!currentUser) return;
     async function loadMerchants() {
       try {
         const list = await fetchMerchants();
         setMerchants(list);
-        if (list.length > 0) {
-          const hasUrban = list.some((m) => m.merchant_id === 'merch_urbancart');
-          setSelectedMerchantId(hasUrban ? 'merch_urbancart' : list[0].merchant_id);
-        }
       } catch (err) {
         console.error('Error fetching merchants:', err);
         setError('Could not connect to backend server. Please verify FastAPI is running on port 8000.');
       }
     }
     loadMerchants();
-  }, []);
+  }, [currentUser]);
 
   // Fetch all data for selected merchant
   const loadMerchantData = async (merchantId) => {
@@ -110,10 +108,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (selectedMerchantId) {
+    if (currentUser && selectedMerchantId) {
       loadMerchantData(selectedMerchantId);
     }
-  }, [selectedMerchantId]);
+  }, [currentUser, selectedMerchantId]);
 
   // Handler: Run Scenario Simulation
   const handleRunScenario = async (params) => {
@@ -219,6 +217,8 @@ export default function App() {
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setMerchants([]);
+    setAuthToken(null);
     localStorage.removeItem('runwayiq_user');
   };
 

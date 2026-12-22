@@ -37,7 +37,7 @@ class FinancialAnomalyDetector:
         df = history_df.copy()
         df["date"] = pd.to_datetime(df["date"]).dt.date
 
-        as_of = ref_date or date(2026, 9, 2)
+        as_of = ref_date or date.today()
         window_start = as_of - timedelta(days=lookback_days)
 
         # Baseline: prior 60 to 14 days; Evaluation window: last 14 days

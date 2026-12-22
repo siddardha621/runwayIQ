@@ -7,6 +7,7 @@ from backend.models.decision import Decision
 from backend.services.decision_service import DecisionEngineService
 from backend.services.explanation_service import ExplanationService
 from backend.ml.evaluation import EvaluationEngine
+from backend.core.security import require_merchant_access
 from backend.api.schemas import (
     DecisionRequest,
     DecisionResponse,
@@ -23,6 +24,7 @@ def evaluate_financial_decision(
     merchant_id: str,
     request: DecisionRequest,
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Evaluates proposed financial commitments (e.g. ₹2,00,000 inventory purchase tomorrow).
@@ -41,6 +43,7 @@ def list_merchant_decision_audit(
     merchant_id: str,
     limit: int = 20,
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """Returns immutable audit trail of past evaluated decisions."""
     decisions = (
@@ -72,6 +75,7 @@ def ask_ai_copilot(
     merchant_id: str,
     request: CopilotRequest,
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Fintech Copilot Natural Language Interface.

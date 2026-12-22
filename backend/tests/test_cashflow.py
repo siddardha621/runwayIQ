@@ -78,3 +78,23 @@ def test_data_quality_scoring_low_history(db_session):
     assert dq["history_days"] < 14
     assert len(dq["data_gap_warnings"]) > 0
     assert dq["overall_score"] < 80.0
+
+
+def test_data_quality_distinguishes_account_age_from_observed_days_and_staleness(db_session):
+    # test_m1 was created on 2026-09-01 with only 1 day of observed records
+    dq_stale = CashflowService.calculate_data_quality_score(
+        db_session, "test_m1", as_of_date=date(2026, 12, 1)
+    )
+    assert dq_stale["observed_days"] == 1
+    assert dq_stale["history_days"] == 1
+    assert dq_stale["account_age_days"] == 92
+    assert dq_stale["staleness_days"] == 91
+    assert any("Insufficient history" in w for w in dq_stale["data_gap_warnings"])
+    assert any("Stale data" in w for w in dq_stale["data_gap_warnings"])
+
+    dq_fresh = CashflowService.calculate_data_quality_score(
+        db_session, "test_m1", as_of_date=date(2026, 9, 2)
+    )
+    assert dq_fresh["observed_days"] == 1
+    assert dq_fresh["staleness_days"] == 1
+    assert not any("Stale data" in w for w in dq_fresh["data_gap_warnings"])

@@ -30,7 +30,7 @@ class ExplanationService:
         Parses intent from query, invokes deterministic services, and formats grounded natural language.
         """
         q_lower = query.lower().strip()
-        ref_date = as_of_date or date(2026, 9, 2)
+        ref_date = as_of_date or date.today()
 
         # 1. Intent: Proposed Spend / Commitment Evaluation
         # e.g., "Can I spend ₹2,00,000 tomorrow?" or "Can I spend 200000 on inventory?" or "2 lakh"

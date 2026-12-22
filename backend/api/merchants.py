@@ -1,5 +1,5 @@
 from typing import List
-from datetime import date
+from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -24,6 +24,7 @@ from backend.api.schemas import (
     UpdateBalanceResponse,
 )
 from backend.core.constants import RiskLevel
+from backend.core.security import create_access_token, get_current_user, require_merchant_access
 from backend.services.password_reset_service import (
     InvalidPasswordResetError,
     PasswordResetConfigurationError,
@@ -36,14 +37,18 @@ router = APIRouter(prefix="/merchants", tags=["Merchants"])
 
 
 @router.get("", response_model=List[MerchantResponse])
-def list_merchants(db: Session = Depends(get_db)):
-    """List all registered merchants across different behavior archetypes."""
-    merchants = db.query(Merchant).all()
+def list_merchants(db: Session = Depends(get_db), current_user: dict = Depends(get_current_user)):
+    """List the authenticated merchant account."""
+    merchants = db.query(Merchant).filter(Merchant.merchant_id == current_user["merchant_id"]).all()
     return merchants
 
 
 @router.get("/{merchant_id}", response_model=MerchantResponse)
-def get_merchant(merchant_id: str, db: Session = Depends(get_db)):
+def get_merchant(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """Get single merchant details by ID."""
     merchant = db.query(Merchant).filter(Merchant.merchant_id == merchant_id).first()
     if not merchant:
@@ -52,7 +57,11 @@ def get_merchant(merchant_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{merchant_id}/summary", response_model=MerchantSummaryResponse)
-def get_merchant_summary(merchant_id: str, db: Session = Depends(get_db)):
+def get_merchant_summary(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """
     Returns executive KPI cards:
     Current cash, expected inflows/outflows, dynamic operating buffer,
@@ -135,15 +144,23 @@ def get_merchant_summary(merchant_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{merchant_id}/data-quality", response_model=DataQualityResponse)
-def get_data_quality(merchant_id: str, db: Session = Depends(get_db)):
+def get_data_quality(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """Returns data quality breakdown and factors (history depth, completeness, reconciliation)."""
     return CashflowService.calculate_data_quality_score(db, merchant_id)
 
 
 @router.get("/{merchant_id}/obligations", response_model=List[ObligationResponse])
-def get_obligations(merchant_id: str, db: Session = Depends(get_db)):
+def get_obligations(
+    merchant_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """Returns upcoming obligations sorted by due date with risk contribution weight."""
-    ref_date = date(2026, 9, 2)
+    ref_date = date.today()
     obs = db.query(Obligation).filter(
         Obligation.merchant_id == merchant_id,
         Obligation.due_date >= ref_date,
@@ -169,7 +186,12 @@ def get_obligations(merchant_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{merchant_id}/obligations", response_model=ObligationResponse)
-def create_obligation(merchant_id: str, request: CreateObligationRequest, db: Session = Depends(get_db)):
+def create_obligation(
+    merchant_id: str,
+    request: CreateObligationRequest,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """Creates a new scheduled obligation (e.g. Payroll, Tax, Rent, Supplier invoice)."""
     import uuid
     from datetime import datetime
@@ -212,7 +234,12 @@ def create_obligation(merchant_id: str, request: CreateObligationRequest, db: Se
 
 
 @router.delete("/{merchant_id}/obligations/{obligation_id}")
-def delete_obligation(merchant_id: str, obligation_id: str, db: Session = Depends(get_db)):
+def delete_obligation(
+    merchant_id: str,
+    obligation_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
+):
     """Deletes or cancels a scheduled obligation."""
     ob = db.query(Obligation).filter(
         Obligation.merchant_id == merchant_id,
@@ -231,7 +258,8 @@ def update_obligation(
     merchant_id: str,
     obligation_id: str,
     request: UpdateObligationRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """Updates an existing scheduled obligation (amount, due date, category, priority, recurring)."""
     ob = db.query(Obligation).filter(
@@ -276,7 +304,8 @@ def update_obligation(
 def update_merchant_balance(
     merchant_id: str,
     request: UpdateBalanceRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Directly updates merchant bank cash balance, auto-recalibrating the dynamic
@@ -299,20 +328,9 @@ def update_merchant_balance(
     # 2. Recalibrate minimum operating cash floor to match scale
     merchant.minimum_operating_cash = round(max(300.0, target_bal * 0.35), 2)
 
-    # 3. Adapt obligations if they vastly exceed target balance
-    obs = db.query(Obligation).filter(
-        Obligation.merchant_id == merchant_id,
-        Obligation.status == "UPCOMING"
-    ).all()
-    total_ob = sum(o.amount for o in obs)
-    if total_ob > target_bal * 1.5 or any(o.amount > target_bal for o in obs):
-        for o in obs:
-            if o.amount > target_bal * 0.40:
-                o.amount = round(max(100.0, target_bal * 0.25), 2)
-
     db.commit()
 
-    # 4. Generate updated summary
+    # 3. Generate updated summary
     updated_summary = get_merchant_summary(merchant_id, db)
     return {
         "success": True,
@@ -354,6 +372,7 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
         merchant = db.query(Merchant).filter(Merchant.merchant_id == auth_entry.merchant_id).first()
         if not merchant:
             raise HTTPException(status_code=404, detail="Merchant store profile not found.")
+        token = create_access_token(normalized_email, merchant.merchant_id, auth_entry.role)
         return {
             "merchant_id": merchant.merchant_id,
             "business_name": merchant.business_name,
@@ -362,6 +381,8 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
             "role": auth_entry.role,
             "is_new": False,
             "message": f"Welcome back, {merchant.business_name}!",
+            "access_token": token,
+            "token_type": "bearer",
         }
     else:
         if len(request.password) < 12:
@@ -394,11 +415,12 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
         db.commit()
 
         # Seed starter scheduled bills for new store (e.g. GST tax and utility bill)
+        today = date.today()
         starter_obs = [
             Obligation(
                 obligation_id=f"ob_{merchant_id}_tax",
                 merchant_id=merchant_id,
-                due_date=date(2026, 9, 20),
+                due_date=today + timedelta(days=18),
                 amount=500.0,
                 category="TAX",
                 priority="MANDATORY",
@@ -408,7 +430,7 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
             Obligation(
                 obligation_id=f"ob_{merchant_id}_util",
                 merchant_id=merchant_id,
-                due_date=date(2026, 9, 12),
+                due_date=today + timedelta(days=10),
                 amount=350.0,
                 category="UTILITIES",
                 priority="HIGH",
@@ -428,6 +450,7 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
         db.add(new_auth)
         db.commit()
 
+        token = create_access_token(normalized_email, merchant_id, "Merchant Administrator")
         return {
             "merchant_id": merchant_id,
             "business_name": clean_name,
@@ -436,6 +459,8 @@ def login_or_register_merchant(request: LoginOrRegisterRequest, db: Session = De
             "role": "Merchant Administrator",
             "is_new": True,
             "message": f"Account successfully created for {normalized_email}! Live store initialized.",
+            "access_token": token,
+            "token_type": "bearer",
         }
 
 

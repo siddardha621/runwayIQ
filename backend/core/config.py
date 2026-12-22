@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "none"  # "gemini", "openai", or "none"
     GEMINI_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
+    SECRET_KEY: str = ""
 
 
 settings = Settings()

@@ -33,7 +33,7 @@ class CashflowService:
         # Determine latest reference date and start date dynamically
         max_settle = db.query(func.max(Settlement.settlement_date)).filter(Settlement.merchant_id == merchant_id).scalar()
         max_exp = db.query(func.max(Expense.date)).filter(Expense.merchant_id == merchant_id).scalar()
-        latest_d = max_settle or max_exp or date(2026, 9, 2)
+        latest_d = date.today()
         if max_settle and max_settle > latest_d:
             latest_d = max_settle
         if max_exp and max_exp > latest_d:
@@ -159,26 +159,79 @@ class CashflowService:
         if not merchant:
             raise MerchantNotFoundError(f"Merchant {merchant_id} not found.")
 
-        ref_date = as_of_date or date(2026, 9, 2)
-        history_days = max(1, (ref_date - merchant.created_at.date()).days + 1)
+        ref_date = as_of_date or date.today()
+        account_age_days = max(1, (ref_date - merchant.created_at.date()).days + 1)
+
+        def _to_date(val: Any) -> date:
+            return val if isinstance(val, date) else date.fromisoformat(str(val))
+
+        observed_dates = set()
+        for (d,) in db.query(Settlement.settlement_date).filter(
+            Settlement.merchant_id == merchant_id,
+            Settlement.settlement_date <= ref_date,
+            Settlement.status == "SETTLED",
+        ).distinct():
+            if d:
+                observed_dates.add(_to_date(d))
+        for (d,) in db.query(Expense.date).filter(
+            Expense.merchant_id == merchant_id,
+            Expense.date <= ref_date,
+        ).distinct():
+            if d:
+                observed_dates.add(_to_date(d))
+        for (d,) in db.query(func.date(Transaction.timestamp)).filter(
+            Transaction.merchant_id == merchant_id,
+            func.date(Transaction.timestamp) <= ref_date,
+        ).distinct():
+            if d:
+                observed_dates.add(_to_date(d))
+        for (d,) in db.query(func.date(Refund.timestamp)).filter(
+            Refund.merchant_id == merchant_id,
+            func.date(Refund.timestamp) <= ref_date,
+        ).distinct():
+            if d:
+                observed_dates.add(_to_date(d))
+
+        observed_days = len(observed_dates)
+        history_days = observed_days
+        latest_obs_date = max(observed_dates) if observed_dates else None
+        staleness_days = (ref_date - latest_obs_date).days if latest_obs_date else account_age_days
 
         factors = []
         warnings = []
 
-        # 1. History Length Score (Weight: 35%)
-        if history_days >= 60:
+        # 1. History Length & Freshness Score (Weight: 35%)
+        if observed_days >= 60:
             hist_score = 100.0
             hist_status = "OPTIMAL"
-            hist_msg = f"{history_days} days of history exceeds 60-day baseline requirement."
-        elif history_days >= 14:
-            hist_score = 60.0 + (history_days - 14) * (40.0 / 46.0)
+        elif observed_days >= 14:
+            hist_score = 60.0 + (observed_days - 14) * (40.0 / 46.0)
             hist_status = "ACCEPTABLE"
-            hist_msg = f"{history_days} days of history available (moderate sample size)."
-        else:
-            hist_score = max(10.0, (history_days / 14.0) * 45.0)
+        elif observed_days > 0:
+            hist_score = max(10.0, (observed_days / 14.0) * 45.0)
             hist_status = "CRITICAL"
-            hist_msg = f"Only {history_days} days of history. Below 14-day minimum requirement for confident forecasting."
-            warnings.append(f"Insufficient history: {history_days} days available (minimum 14 required).")
+            warnings.append(
+                f"Insufficient history: {observed_days} observed days available "
+                f"(minimum 14 required; account age {account_age_days} days)."
+            )
+        else:
+            hist_score = 0.0
+            hist_status = "CRITICAL"
+            warnings.append(f"No historical observations recorded (account age {account_age_days} days).")
+
+        if observed_days > 0 and staleness_days > 14:
+            staleness_penalty = min(35.0, float(staleness_days - 14))
+            hist_score = max(10.0, hist_score - staleness_penalty)
+            if hist_status == "OPTIMAL":
+                hist_status = "STALE"
+            warnings.append(
+                f"Stale data: latest observation is {staleness_days} days old (last recorded {latest_obs_date})."
+            )
+
+        hist_msg = (
+            f"{observed_days} observed days across {account_age_days}-day account age "
+            f"({'latest ' + str(staleness_days) + 'd ago' if latest_obs_date else 'no observations'})."
+        )
 
         factors.append({
             "name": "Historical Depth",
@@ -283,6 +336,9 @@ class CashflowService:
             "overall_score": overall_score,
             "grade": grade,
             "history_days": history_days,
+            "observed_days": observed_days,
+            "account_age_days": account_age_days,
+            "staleness_days": staleness_days,
             "factors": factors,
             "data_gap_warnings": warnings,
         }

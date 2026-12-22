@@ -272,6 +272,8 @@ class LoginResponse(BaseModel):
     role: str = "Merchant Administrator"
     is_new: bool = False
     message: str
+    access_token: str
+    token_type: str = "bearer"
 
 
 class PasswordResetRequest(BaseModel):

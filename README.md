@@ -93,36 +93,35 @@ The synthetic generator creates **10 realistic merchant archetypes** with 6-12 m
 
 ## 7. Quickstart (Run Locally)
 
-### Step 1: Clone and Set Up Python Backend
+### Step 1: Clone and Set Up Python Backend (from repository root)
 ```bash
-cd backend
 python -m venv venv
 # On Windows:
 .\venv\Scripts\activate
 # On macOS/Linux:
 source venv/bin/activate
 
-pip install -r ../requirements.txt
+pip install -r requirements.txt
 ```
 
 ### Step 2: Seed Database & Run Evaluation
 ```bash
-# Generates realistic synthetic dataset and initializes database
-python ../scripts/seed_database.py
+# Generates synthetic dataset and initializes local SQLite database
+python scripts/seed_database.py
 
-# Run offline benchmark evaluation
-python ../scripts/evaluate_models.py
+# Run reproducible offline benchmark evaluation
+python scripts/evaluate_models.py
 ```
 
 ### Step 3: Run Backend Server
 ```bash
-uvicorn backend.main:app --port 8000 --reload
+uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 API Documentation will be live at: `http://localhost:8000/api/v1/docs`
 
 ### Step 4: Run Frontend Dashboard
 ```bash
-cd ../frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -133,17 +132,28 @@ Password recovery requires an SMTP account that supports STARTTLS. Copy `.env.ex
 
 ---
 
-## 8. Automated Test Suite
+## 8. Benchmark Results & Automated Tests
 
-Run all unit, integration, and decision engine tests:
+> **Disclosure:** All benchmark metrics below are computed reproducibly by `EvaluationEngine.evaluate_decision_engine_benchmarks()` (`seed=42`) over **50 synthetic simulated merchant commitment stress cases** (46 mature accounts and 4 low-history onboarding accounts). They do not represent live production merchant data.
+
+| Model / Strategy | Accuracy | False-Safe Rate | False-Risk Rate | Asymmetric Loss ($10\times$ FS, $1\times$ FR) | Abstentions |
+|---|---:|---:|---:|---:|---:|
+| **Baseline 1:** Static Balance Only (`Current Balance >= Amount`) | 68.0% | 32.0% | 0.0% | 160.0 | 0 |
+| **Baseline 2:** Historical Average Inflow Forecast | 68.0% | 32.0% | 0.0% | 160.0 | 0 |
+| **Baseline 3:** Fixed Safety Buffer Rule (Static ₹1.5L) | 54.0% | 20.0% | 26.0% | 113.0 | 0 |
+| **Proposed System:** Dynamic Buffer + ML Forecast + Uncertainty Engine | **73.9%** | **0.0%** | **26.1%** | **12.0** | **4** |
+
+Run all isolated unit, API, security, and decision engine tests:
 ```bash
 pytest backend/tests -v
 ```
 Verifies:
-- Cash ledger balance calculation and settlement lag handling
+- Bearer token authentication and merchant-level authorization (`401` / `403`)
+- Cash ledger balance calculation, data quality staleness/observation checks, and obligation preservation during balance updates/uploads
 - Lagged feature generation with zero lookahead leakage
 - Anomaly detector precision on injected events
-- Deterministic decision matrix across `SAFE`, `CAUTION`, `HIGH_RISK`, and `INSUFFICIENT_CONFIDENCE` fixtures.
+- Deterministic decision matrix across `SAFE`, `CAUTION`, `HIGH_RISK`, and `INSUFFICIENT_CONFIDENCE` fixtures
+- Reproducible benchmark evaluation metrics.
 
 ---
 

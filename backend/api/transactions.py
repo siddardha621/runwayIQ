@@ -8,6 +8,7 @@ from backend.models.settlement import Settlement
 from backend.models.expense import Expense
 from backend.services.ingestion_service import IngestionService
 from backend.services.cashflow_service import CashflowService
+from backend.core.security import require_merchant_access
 
 router = APIRouter(prefix="/merchants", tags=["Transactions"])
 
@@ -17,6 +18,7 @@ def get_merchant_transactions(
     merchant_id: str,
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """Returns recent raw transactions for a merchant."""
     txns = (
@@ -45,6 +47,7 @@ def get_merchant_statement_history(
     merchant_id: str,
     limit: int = Query(250, ge=1, le=1000),
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Returns unified chronological bank statement records (both credits and debits)
@@ -134,6 +137,7 @@ async def upload_merchant_statement(
     closing_balance: Optional[float] = Form(None),
     replace_mode: bool = Form(False),
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Upload and parse an external bank or gateway statement (PDF, Excel, CSV, TXT).

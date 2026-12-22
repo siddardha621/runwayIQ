@@ -24,7 +24,7 @@ class AnomalyService:
         if not merchant:
             raise MerchantNotFoundError(f"Merchant {merchant_id} not found.")
 
-        ref_date = as_of_date or date(2026, 9, 2)
+        ref_date = as_of_date or date.today()
 
         ledger_data = CashflowService.get_merchant_ledger(db, merchant_id, as_of_date=ref_date)
         history_df = CashflowFeatureEngineer.ledger_to_dataframe(ledger_data["entries"])

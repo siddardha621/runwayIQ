@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from backend.models.database import get_db
 from backend.services.scenario_service import ScenarioService
 from backend.api.schemas import ScenarioRequest, ScenarioResponse
+from backend.core.security import require_merchant_access
 
 router = APIRouter(prefix="/merchants", tags=["Scenarios"])
 
@@ -12,6 +13,7 @@ def simulate_merchant_scenario(
     merchant_id: str,
     params: ScenarioRequest,
     db: Session = Depends(get_db),
+    _: dict = Depends(require_merchant_access),
 ):
     """
     Simulates what-if stress scenarios:

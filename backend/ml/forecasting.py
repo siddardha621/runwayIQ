@@ -36,7 +36,7 @@ class CashflowForecaster:
         Fits separate models for Inflow and Outflow, forecasts horizon_days into the future,
         and constructs uncertainty prediction intervals for cash trajectory.
         """
-        ref_date = start_date or date(2026, 9, 2)
+        ref_date = start_date or date.today()
         n_obs = len(history_df)
 
         # 1. Fallback for very small histories (< 14 days)

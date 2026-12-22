@@ -21,7 +21,7 @@ class ScenarioService:
         as_of_date: Optional[date] = None
     ) -> Dict[str, Any]:
         """Simulates altered cash trajectory under stressed scenario assumptions."""
-        ref_date = as_of_date or date(2026, 9, 2)
+        ref_date = as_of_date or date.today()
 
         # 1. Obtain baseline forecast
         baseline = ForecastService.generate_forecast(
