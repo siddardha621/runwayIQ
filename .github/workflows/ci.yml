@@ -25,7 +25,7 @@ jobs:
       - name: Run backend test suite
         env:
           SECRET_KEY: test-only-ci-signing-secret-key-32-chars
-        run: pytest backend/tests -v
+        run: python -m pytest backend/tests -v
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -47,3 +47,4 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
